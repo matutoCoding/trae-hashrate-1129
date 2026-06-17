@@ -319,12 +319,14 @@ export default function PeriodRules() {
         participantIds={previewRule?.participantIds}
       />
 
-      <BatchAdjustModal
-        isOpen={showBatchAdjust}
-        onClose={() => setShowBatchAdjust(false)}
-        rule={batchAdjustRule!}
-        onSuccess={() => setShowBatchAdjust(false)}
-      />
+      {batchAdjustRule && (
+        <BatchAdjustModal
+          isOpen={showBatchAdjust}
+          onClose={() => setShowBatchAdjust(false)}
+          rule={batchAdjustRule}
+          onSuccess={() => setShowBatchAdjust(false)}
+        />
+      )}
     </div>
   );
 }

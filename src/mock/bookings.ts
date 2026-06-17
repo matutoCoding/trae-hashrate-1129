@@ -10,6 +10,7 @@ export interface Booking {
   courtId: string;
   bookingType: BookingType;
   ruleId?: string;
+  originalRuleId?: string;
   bookingDate: string;
   startTime: string;
   endTime: string;

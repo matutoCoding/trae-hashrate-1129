@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect } from 'react';
 import { format, parseISO, getDay, addDays, addWeeks, addMonths } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import { Calendar, Clock, MapPin, Check, AlertCircle, SkipForward, ArrowRight, Edit3, Eye } from 'lucide-react';
@@ -33,7 +33,7 @@ interface ChangeParams {
 interface BatchAdjustModalProps {
   isOpen: boolean;
   onClose: () => void;
-  rule: BookingRule;
+  rule?: BookingRule;
   onSuccess: () => void;
 }
 
@@ -86,6 +86,18 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
   const [changeParams, setChangeParams] = useState<ChangeParams>({});
   const [previewMode, setPreviewMode] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && rule) {
+      setSelectedBookings(new Set());
+      setAdjustmentType('skip');
+      setChangeParams({});
+      setPreviewMode(false);
+      setLoading(false);
+    }
+  }, [isOpen, rule]);
+
+  if (!isOpen || !rule) return null;
 
   const futureBookings = useMemo(() => {
     const allBookings = bookingService.getBookingsByPeriodRuleId(rule.id);
@@ -145,6 +157,7 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
 
   const previewItems = useMemo(() => {
     if (!previewMode || selectedBookings.size === 0) return [];
+    const { checkCourtAvailability } = useBookingStore.getState();
 
     return futureBookings
       .filter((b) => selectedBookings.has(b.id))
@@ -159,11 +172,13 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
             newDate: '-',
             newTime: '-',
             newCourt: '-',
+            hasConflict: false,
           };
         }
 
         if (adjustmentType === 'postpone') {
           const nextDate = getNextDate(b.bookingDate, rule.cycleType, rule.daysOfWeek);
+          const hasConflict = !checkCourtAvailability(b.courtId, nextDate, b.startTime, b.endTime);
           return {
             bookingId: b.id,
             originalDate: b.bookingDate,
@@ -173,12 +188,14 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
             newDate: nextDate,
             newTime: `${b.startTime}-${b.endTime}`,
             newCourt: getCourtName(b.courtId),
+            hasConflict,
           };
         }
 
         const newCourtId = changeParams.courtId || b.courtId;
         const newStartTime = changeParams.startTime || b.startTime;
         const newEndTime = changeParams.endTime || b.endTime;
+        const hasConflict = !checkCourtAvailability(newCourtId, b.bookingDate, newStartTime, newEndTime);
         return {
           bookingId: b.id,
           originalDate: b.bookingDate,
@@ -188,6 +205,7 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
           newDate: b.bookingDate,
           newTime: `${newStartTime}-${newEndTime}`,
           newCourt: getCourtName(newCourtId),
+          hasConflict,
         };
       });
   }, [previewMode, selectedBookings, futureBookings, adjustmentType, changeParams, rule]);
@@ -198,6 +216,13 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
 
   const handleConfirm = async () => {
     if (selectedBookings.size === 0) return;
+
+    const conflictingItems = previewItems.filter((item) => item.hasConflict);
+    if (conflictingItems.length > 0) {
+      alert(`${conflictingItems.length} 个预订目标时段已被占用，请先取消冲突项或更换调整方式`);
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -224,20 +249,12 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
       }
 
       onSuccess();
-      handleClose();
+      onClose();
     } catch (error) {
       alert(error instanceof Error ? error.message : '操作失败');
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleClose = () => {
-    setSelectedBookings(new Set());
-    setAdjustmentType('skip');
-    setChangeParams({});
-    setPreviewMode(false);
-    onClose();
   };
 
   const handleEnterPreview = () => {
@@ -251,12 +268,12 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
   return (
     <Modal
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={onClose}
       title={previewMode ? '调整预览' : '批量调整预订'}
       size="xl"
       footer={
         <>
-          <Button variant="ghost" onClick={previewMode ? () => setPreviewMode(false) : handleClose}>
+          <Button variant="ghost" onClick={previewMode ? () => setPreviewMode(false) : onClose}>
             {previewMode ? '返回' : '取消'}
           </Button>
           {!previewMode ? (
@@ -428,10 +445,21 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
             {previewItems.map((item) => (
               <div
                 key={item.bookingId}
-                className="p-3 bg-white border border-gray-200 rounded-lg"
+                className={cn(
+                  'p-3 border rounded-lg',
+                  item.hasConflict ? 'bg-red-50 border-red-300' : 'bg-white border-gray-200'
+                )}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm font-medium text-gray-900">{item.originalDate}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-medium text-gray-900">{item.originalDate}</span>
+                    {item.hasConflict && (
+                      <Badge variant="danger" className="text-xs flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" />
+                        时段冲突
+                      </Badge>
+                    )}
+                  </div>
                   <Badge variant={adjustmentType === 'skip' ? 'danger' : 'warning'}>
                     {item.action}
                   </Badge>
@@ -461,8 +489,17 @@ export default function BatchAdjustModal({ isOpen, onClose, rule, onSuccess }: B
                   </div>
                 </div>
                 {adjustmentType === 'postpone' && item.newDate !== '-' && (
-                  <div className="mt-1 text-xs text-primary-600">
+                  <div className={cn(
+                    'mt-1 text-xs',
+                    item.hasConflict ? 'text-red-600' : 'text-primary-600'
+                  )}>
                     新日期：{item.newDate}（{getDayName(item.newDate)}）
+                  </div>
+                )}
+                {item.hasConflict && (
+                  <div className="mt-1 text-xs text-red-600 flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3" />
+                    目标时段已被占用，无法执行此调整
                   </div>
                 )}
               </div>

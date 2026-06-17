@@ -1,19 +1,19 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Search, Calendar, Filter, Eye, CreditCard, RefreshCw, XCircle, ChevronUp, ChevronDown, FileText, ChevronRight, Users } from 'lucide-react';
+import { format } from 'date-fns';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Table, TableHeader, TableBody, TableRow, TableCell } from '@/components/ui/Table';
+import Modal from '@/components/ui/Modal';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Badge } from '@/components/ui/Badge';
 import { billService } from '@/services/billService';
 import { formatDate } from '@/utils/dateUtils';
 import { formatCurrency } from '@/utils/numberUtils';
 import { cn } from '@/lib/utils';
-import { usePeriodStore } from '@/store';
-import { useBookingStore } from '@/store';
-import { useCourtStore } from '@/store';
+import { usePeriodStore, useBookingStore, useCourtStore, useBillStore, useUserStore } from '@/store';
 import type { Bill, BillStatus } from '@/mock/bills';
 import BillDetail from './BillDetail';
 import PaymentModal from './PaymentModal';
@@ -51,20 +51,25 @@ export default function Bills() {
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
 
   const [expandedRule, setExpandedRule] = useState<string | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [showMonthlyDetail, setShowMonthlyDetail] = useState(false);
+  const [selectedMonthlyBill, setSelectedMonthlyBill] = useState<Bill | null>(null);
 
   const { rules } = usePeriodStore();
   const { bookings } = useBookingStore();
   const { courts } = useCourtStore();
 
   const periodSummary = useMemo(() => {
-    const now = new Date();
-    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const billStore = useBillStore.getState();
     
     return rules
       .filter((rule) => rule.status === 'active')
       .map((rule) => {
         const ruleBookings = bookings.filter(
-          (b) => b.ruleId === rule.id && b.bookingDate.startsWith(currentMonth) && b.status !== 'cancelled'
+          (b) => b.ruleId === rule.id && b.bookingDate.startsWith(selectedMonth) && b.status !== 'cancelled'
         );
         const ruleBills = bills.filter(
           (b) => ruleBookings.some((rb) => rb.id === b.bookingId)
@@ -81,10 +86,17 @@ export default function Bills() {
           .filter((b) => b.status === 'pending' || b.status === 'overdue')
           .reduce((s, b) => s + b.finalAmount - (b.paidAmount || 0), 0);
 
+        const participantNames = (rule.participantIds || [])
+          .map((id) => useUserStore.getState().users.find((u) => u.id === id)?.realName)
+          .filter(Boolean) as string[];
+
+        const monthlyBill = billStore.getMonthlyBillByRuleAndMonth(rule.id, selectedMonth);
+
         return {
           ruleId: rule.id,
           ruleName: rule.name,
           courtName: court?.name || '未知球场',
+          participantNames,
           participantIds: rule.participantIds || [],
           cycleType: rule.cycleType,
           bookingCount: ruleBookings.length,
@@ -94,6 +106,8 @@ export default function Bills() {
           totalFinal,
           totalPaid,
           totalUnpaid,
+          monthlyBill,
+          bookingIds: ruleBookings.map((b) => b.id),
           details: ruleBills.map((bill) => ({
             bill,
             booking: ruleBookings.find((rb) => rb.id === bill.bookingId),
@@ -101,7 +115,7 @@ export default function Bills() {
         };
       })
       .filter((s) => s.bookingCount > 0);
-  }, [rules, bookings, bills, courts]);
+  }, [rules, bookings, bills, courts, selectedMonth]);
 
   useEffect(() => {
     loadBills();
@@ -289,20 +303,32 @@ export default function Bills() {
         {periodSummary.length > 0 && (
           <Card className="mb-6">
             <CardHeader>
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-primary-500" />
-                <CardTitle>周期规则月结汇总</CardTitle>
-                <Badge variant="info" className="ml-2">本月</Badge>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-5 h-5 text-primary-500" />
+                  <CardTitle>周期规则月结汇总</CardTitle>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-gray-500">选择月份：</span>
+                  <input
+                    type="month"
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="w-40 h-8 text-sm px-2 rounded-lg border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary-200 focus:border-primary-500"
+                  />
+                </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
               {periodSummary.map((summary) => (
                 <div key={summary.ruleId} className="border border-gray-200 rounded-lg overflow-hidden">
                   <div
-                    className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 transition-colors"
-                    onClick={() => setExpandedRule(expandedRule === summary.ruleId ? null : summary.ruleId)}
+                    className="flex items-center justify-between p-4 hover:bg-gray-50 transition-colors"
                   >
-                    <div className="flex items-center gap-4">
+                    <div
+                      className="flex-1 flex items-center gap-4 cursor-pointer"
+                      onClick={() => setExpandedRule(expandedRule === summary.ruleId ? null : summary.ruleId)}
+                    >
                       <div className="flex items-center gap-2">
                         <ChevronRight className={cn(
                           'w-4 h-4 text-gray-400 transition-transform',
@@ -314,12 +340,12 @@ export default function Bills() {
                             <span>{summary.courtName}</span>
                             <span>·</span>
                             <span>{summary.bookingCount}次订场</span>
-                            {summary.participantIds.length > 0 && (
+                            {summary.participantNames.length > 0 && (
                               <>
                                 <span>·</span>
                                 <span className="flex items-center gap-0.5">
                                   <Users className="w-3 h-3" />
-                                  {summary.participantIds.length}人
+                                  {summary.participantNames.join('、')}
                                 </span>
                               </>
                             )}
@@ -352,6 +378,47 @@ export default function Bills() {
                           <div className="font-medium text-orange-600">{formatCurrency(summary.totalUnpaid)}</div>
                         </div>
                       )}
+                      <div className="ml-2 flex flex-col gap-1">
+                        {summary.monthlyBill ? (
+                          <>
+                            <div className="flex items-center gap-1 text-xs text-green-600 mb-1">
+                              <span className="w-2 h-2 rounded-full bg-green-500" />
+                              已生成月结账单
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedMonthlyBill(summary.monthlyBill!);
+                                setShowMonthlyDetail(true);
+                              }}
+                            >
+                              查看月结
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            size="sm"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const bill = billService.generateMonthlyBill(
+                                summary.ruleId,
+                                selectedMonth,
+                                summary.ruleName,
+                                summary.participantNames,
+                                summary.bookingIds
+                              );
+                              setSelectedMonthlyBill(bill);
+                              setShowMonthlyDetail(true);
+                            }}
+                            disabled={summary.bookingCount === 0}
+                          >
+                            <FileText className="w-3.5 h-3.5 mr-1" />
+                            生成月结
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {expandedRule === summary.ruleId && summary.details.length > 0 && (
@@ -647,6 +714,193 @@ export default function Bills() {
           onSuccess={handlePaymentSuccess}
           bill={selectedBill}
         />
+
+        {selectedMonthlyBill && (
+          <Modal
+            isOpen={showMonthlyDetail}
+            onClose={() => setShowMonthlyDetail(false)}
+            title="月结账单详情"
+            size="xl"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setShowMonthlyDetail(false)}>
+                  关闭
+                </Button>
+                {selectedMonthlyBill.status !== 'paid' && (
+                  <Button
+                    onClick={() => {
+                      setSelectedBill(selectedMonthlyBill);
+                      setIsPaymentOpen(true);
+                      setShowMonthlyDetail(false);
+                    }}
+                  >
+                    <CreditCard className="w-4 h-4 mr-1.5" />
+                    收款 {formatCurrency(Math.max(0, selectedMonthlyBill.finalAmount - (selectedMonthlyBill.paidAmount || 0)))}
+                  </Button>
+                )}
+              </>
+            }
+          >
+            <div className="max-h-[70vh] overflow-y-auto">
+              <div className="space-y-4">
+                <div className="bg-gradient-to-r from-primary-50 to-primary-100 rounded-lg p-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-lg font-bold text-gray-900">
+                        {selectedMonthlyBill.title}
+                      </div>
+                      <div className="text-sm text-gray-500 mt-1">
+                        账单号：{selectedMonthlyBill.billNo}
+                      </div>
+                      <div className="text-sm text-gray-500">
+                        生成时间：{format(new Date(selectedMonthlyBill.createdAt), 'yyyy-MM-dd HH:mm')}
+                      </div>
+                    </div>
+                    <Badge variant={selectedMonthlyBill.status === 'paid' ? 'success' : 'warning'}>
+                      {selectedMonthlyBill.status === 'paid' ? '已结清' : '待收款'}
+                    </Badge>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+                    <div>
+                      <div className="text-xs text-gray-500">参与人员</div>
+                      <div className="text-sm font-medium text-gray-900 mt-0.5">
+                        {selectedMonthlyBill.participantNames?.join('、') || '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">包含订场</div>
+                      <div className="text-sm font-medium text-gray-900 mt-0.5">
+                        {selectedMonthlyBill.monthlyBillIds?.length || 0} 场
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">月份</div>
+                      <div className="text-sm font-medium text-gray-900 mt-0.5">
+                        {selectedMonthlyBill.month}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">截至日期</div>
+                      <div className="text-sm font-medium text-gray-900 mt-0.5">
+                        {selectedMonthlyBill.dueDate ? format(new Date(selectedMonthlyBill.dueDate), 'yyyy-MM-dd') : '-'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-gray-50 rounded-lg p-4">
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-center">
+                    <div>
+                      <div className="text-xs text-gray-500">原价合计</div>
+                      <div className="text-xl font-bold text-gray-900 mt-1">
+                        {formatCurrency(selectedMonthlyBill.originalAmount)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">优惠合计</div>
+                      <div className="text-xl font-bold text-red-500 mt-1">
+                        -{formatCurrency(selectedMonthlyBill.discountAmount || 0)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">应付合计</div>
+                      <div className="text-xl font-bold text-primary-600 mt-1">
+                        {formatCurrency(selectedMonthlyBill.finalAmount)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">已付金额</div>
+                      <div className="text-xl font-bold text-green-600 mt-1">
+                        {formatCurrency(selectedMonthlyBill.paidAmount || 0)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">待付金额</div>
+                      <div className="text-xl font-bold text-orange-600 mt-1">
+                        {formatCurrency(Math.max(0, selectedMonthlyBill.finalAmount - (selectedMonthlyBill.paidAmount || 0)))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-4">
+                  <h3 className="text-base font-semibold text-gray-900 mb-3">账单明细</h3>
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableCell>日期</TableCell>
+                          <TableCell>时段</TableCell>
+                          <TableCell>球场</TableCell>
+                          <TableCell className="text-right">原价</TableCell>
+                          <TableCell className="text-right">优惠</TableCell>
+                          <TableCell className="text-right">实付</TableCell>
+                          <TableCell className="text-center">状态</TableCell>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(() => {
+                          const billStore = useBillStore.getState();
+                          const bookingStore = useBookingStore.getState();
+                          const monthlyBillIds = selectedMonthlyBill.monthlyBillIds || [];
+                          return monthlyBillIds.map((billId) => {
+                            const subBill = billStore.getBillById(billId);
+                            const booking = subBill?.bookingId ? bookingStore.getBookingById(subBill.bookingId) : undefined;
+                            const court = booking?.courtId ? courts.find((c) => c.id === booking.courtId) : undefined;
+                            
+                            return (
+                              <TableRow key={billId}>
+                                <TableCell className="text-gray-700">
+                                  {booking?.bookingDate || '-'}
+                                </TableCell>
+                                <TableCell className="text-gray-700">
+                                  {booking ? `${booking.startTime}-${booking.endTime}` : '-'}
+                                </TableCell>
+                                <TableCell className="text-gray-700">
+                                  {court?.name || '-'}
+                                </TableCell>
+                                <TableCell className="text-right text-gray-700">
+                                  {formatCurrency(subBill?.originalAmount || 0)}
+                                </TableCell>
+                                <TableCell className="text-right text-red-500">
+                                  {subBill?.discountAmount ? `-${formatCurrency(subBill.discountAmount)}` : '-'}
+                                </TableCell>
+                                <TableCell className="text-right font-medium">
+                                  {formatCurrency(subBill?.finalAmount || 0)}
+                                </TableCell>
+                                <TableCell className="text-center">
+                                  <Badge variant={
+                                    subBill?.status === 'paid' ? 'success' :
+                                    subBill?.status === 'pending' ? 'warning' :
+                                    subBill?.status === 'overdue' ? 'danger' : 'info'
+                                  }>
+                                    {subBill?.status === 'paid' ? '已付' :
+                                     subBill?.status === 'pending' ? '待付' :
+                                     subBill?.status === 'overdue' ? '逾期' : subBill?.status}
+                                  </Badge>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          });
+                        })()}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+
+                {selectedMonthlyBill.remark && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    <div className="text-xs text-amber-700 font-medium">备注</div>
+                    <div className="text-sm text-amber-800 mt-1">
+                      {selectedMonthlyBill.remark}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </Modal>
+        )}
       </div>
     </div>
   );

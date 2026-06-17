@@ -22,6 +22,11 @@ export interface Bill {
   paidAt?: string;
   refundedAt?: string;
   remark?: string;
+  isMonthly?: boolean;
+  periodRuleId?: string;
+  month?: string;
+  monthlyBillIds?: string[];
+  participantNames?: string[];
   createdAt: string;
   updatedAt: string;
 }

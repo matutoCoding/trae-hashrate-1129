@@ -319,9 +319,12 @@ export const bookingService = {
       throw new Error('该预订不属于周期预订');
     }
 
+    const ruleIdToPreserve = existingBooking.ruleId;
+
     bookingStore.updateBooking(id, {
       ...params,
       ruleId: undefined,
+      originalRuleId: ruleIdToPreserve,
     });
   },
 };

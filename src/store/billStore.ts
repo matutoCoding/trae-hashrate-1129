@@ -3,6 +3,8 @@ import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
 import { bills, type Bill, type BillStatus, type BillType, type PaymentMethod } from '../mock/bills';
 import { getLocalStorage, setLocalStorage } from '../utils/storage';
+import { useBookingStore } from './bookingStore';
+import { useUserStore } from './userStore';
 
 interface BillFilter {
   userId?: string;
@@ -37,6 +39,10 @@ interface BillActions {
   getUnpaidBills: () => Bill[];
   updateBillStatus: (id: string, status: BillStatus) => void;
   generateBillNo: () => string;
+  generateMonthlyBill: (ruleId: string, month: string, ruleName: string, participantNames: string[], bookingIds: string[]) => Bill;
+  getMonthlyBills: () => Bill[];
+  getMonthlyBillsByRuleId: (ruleId: string) => Bill[];
+  getMonthlyBillByRuleAndMonth: (ruleId: string, month: string) => Bill | undefined;
 }
 
 const STORAGE_KEY = 'badminton-bill-store';
@@ -112,6 +118,8 @@ export const useBillStore = create<BillState & BillActions>()(
         const paidAmount = bill.paidAmount || 0;
         const newPaidAmount = paidAmount + amount;
         const isFullyPaid = newPaidAmount >= bill.finalAmount;
+        const isMonthly = bill.isMonthly === true;
+        const monthlyBillIds = bill.monthlyBillIds || [];
 
         const updatedBill: Bill = {
           ...bill,
@@ -123,7 +131,22 @@ export const useBillStore = create<BillState & BillActions>()(
         };
 
         set((state) => ({
-          bills: state.bills.map((b) => (b.id === id ? updatedBill : b)),
+          bills: state.bills.map((b) => {
+            if (b.id === id) {
+              return updatedBill;
+            }
+            if (isMonthly && isFullyPaid && monthlyBillIds.includes(b.id) && b.status !== 'paid') {
+              return {
+                ...b,
+                paidAmount: b.finalAmount,
+                paymentMethod,
+                status: 'paid' as BillStatus,
+                paidAt: now,
+                updatedAt: now,
+              };
+            }
+            return b;
+          }),
         }));
         setLocalStorage(STORAGE_KEY, get());
         return updatedBill;
@@ -193,20 +216,33 @@ export const useBillStore = create<BillState & BillActions>()(
         const paidAmount = bill.paidAmount || 0;
         const newPaidAmount = paidAmount + amount;
         const isFullyPaid = newPaidAmount >= bill.finalAmount;
+        const isMonthly = bill.isMonthly === true;
+        const monthlyBillIds = bill.monthlyBillIds || [];
 
         set((state) => ({
-          bills: state.bills.map((b) =>
-            b.id === id
-              ? {
-                  ...b,
-                  paidAmount: newPaidAmount,
-                  paymentMethod,
-                  status: isFullyPaid ? 'paid' : b.status,
-                  paidAt: isFullyPaid ? now : b.paidAt,
-                  updatedAt: now,
-                }
-              : b
-          ),
+          bills: state.bills.map((b) => {
+            if (b.id === id) {
+              return {
+                ...b,
+                paidAmount: newPaidAmount,
+                paymentMethod,
+                status: isFullyPaid ? 'paid' : b.status,
+                paidAt: isFullyPaid ? now : b.paidAt,
+                updatedAt: now,
+              };
+            }
+            if (isMonthly && isFullyPaid && monthlyBillIds.includes(b.id) && b.status !== 'paid') {
+              return {
+                ...b,
+                paidAmount: b.finalAmount,
+                paymentMethod,
+                status: 'paid' as BillStatus,
+                paidAt: now,
+                updatedAt: now,
+              };
+            }
+            return b;
+          }),
         }));
         setLocalStorage(STORAGE_KEY, get());
         return true;
@@ -282,6 +318,120 @@ export const useBillStore = create<BillState & BillActions>()(
           ),
         }));
         setLocalStorage(STORAGE_KEY, get());
+      },
+
+      getMonthlyBills: () => {
+        return get().bills.filter((b) => b.isMonthly === true);
+      },
+
+      getMonthlyBillsByRuleId: (ruleId) => {
+        return get().bills.filter((b) => b.isMonthly === true && b.periodRuleId === ruleId);
+      },
+
+      getMonthlyBillByRuleAndMonth: (ruleId, month) => {
+        return get().bills.find(
+          (b) => b.isMonthly === true && b.periodRuleId === ruleId && b.month === month
+        );
+      },
+
+      generateMonthlyBill: (ruleId, month, ruleName, participantNames, bookingIds) => {
+        const existing = get().bills.find(
+          (b) => b.isMonthly === true && b.periodRuleId === ruleId && b.month === month
+        );
+        if (existing) {
+          return existing;
+        }
+
+        const relatedBookings = bookingIds;
+        const allBills = get().bills;
+        const relatedBills: Bill[] = [];
+        const missingBookings: string[] = [];
+
+        for (const bookingId of relatedBookings) {
+          const bill = allBills.find((b) => b.bookingId === bookingId);
+          if (bill) {
+            relatedBills.push(bill);
+          } else {
+            missingBookings.push(bookingId);
+          }
+        }
+
+        // 为还没生成账单的订场创建单场账单
+        if (missingBookings.length > 0) {
+          const bookingStore = useBookingStore.getState();
+          const userStore = useUserStore.getState();
+          
+          for (const bookingId of missingBookings) {
+            const booking = bookingStore.getBookingById(bookingId);
+            if (!booking || booking.status === 'cancelled') continue;
+
+            const originalAmount = booking.price;
+            const discountAmount = booking.discountAmount || 0;
+            const finalAmount = booking.finalAmount;
+
+            const now = new Date().toISOString();
+            const subBill: Bill = {
+              id: uuidv4(),
+              billNo: get().generateBillNo(),
+              userId: booking.userId || userStore.currentUser?.id || 'system',
+              type: 'booking',
+              bookingId: booking.id,
+              title: '场地预订费用',
+              description: `${booking.bookingDate} ${booking.startTime}-${booking.endTime} 场地预订`,
+              originalAmount,
+              discountAmount: discountAmount > 0 ? discountAmount : undefined,
+              finalAmount,
+              status: 'pending',
+              createdAt: now,
+              updatedAt: now,
+            };
+            
+            relatedBills.push(subBill);
+            set((state) => ({ bills: [...state.bills, subBill] }));
+          }
+        }
+
+        const originalAmount = relatedBills.reduce((s, b) => s + b.originalAmount, 0);
+        const discountAmount = relatedBills.reduce((s, b) => s + (b.discountAmount || 0), 0);
+        const finalAmount = relatedBills.reduce((s, b) => s + b.finalAmount, 0);
+        const paidAmount = relatedBills
+          .filter((b) => b.status === 'paid')
+          .reduce((s, b) => s + (b.paidAmount || b.finalAmount), 0);
+
+        const hasUnpaid = relatedBills.some((b) => b.status === 'pending' || b.status === 'overdue');
+        const status: BillStatus = hasUnpaid ? 'pending' : 'paid';
+
+        const participantStr = participantNames.length > 0 ? `（${participantNames.join('、')}）` : '';
+        const [year, monthNum] = month.split('-');
+        const monthDisplay = `${year}年${parseInt(monthNum, 10)}月`;
+
+        const now = new Date().toISOString();
+        const dueDate = new Date(parseInt(year, 10), parseInt(monthNum, 10), 0, 23, 59, 59).toISOString();
+        const newBill: Bill = {
+          id: uuidv4(),
+          billNo: `M${get().generateBillNo().slice(1)}`,
+          userId: 'system',
+          type: 'booking',
+          title: `${ruleName}${participantStr} ${monthDisplay}月结`,
+          description: `周期规则月结账单，共${relatedBills.length}笔订场`,
+          originalAmount,
+          discountAmount: discountAmount > 0 ? discountAmount : undefined,
+          finalAmount,
+          paidAmount: paidAmount > 0 ? paidAmount : undefined,
+          status,
+          periodRuleId: ruleId,
+          month,
+          isMonthly: true,
+          monthlyBillIds: relatedBills.map((b) => b.id),
+          participantNames,
+          dueDate,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        set((state) => ({ bills: [...state.bills, newBill] }));
+        setLocalStorage(STORAGE_KEY, get());
+        return newBill;
       },
     }),
     {

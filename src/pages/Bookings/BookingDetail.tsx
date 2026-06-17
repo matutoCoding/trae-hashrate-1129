@@ -42,7 +42,10 @@ export default function BookingDetail({ isOpen, onClose, booking, onViewRule }: 
   const { courts } = useCourtStore();
   const { users } = useUserStore();
   const { bills } = useBillStore();
-  const rule = usePeriodStore((s) => s.getRuleById(booking?.ruleId || ''));
+  const rule = usePeriodStore((s) => s.getRuleById(booking?.ruleId || booking?.originalRuleId || ''));
+  const hasActiveRuleLink = !!booking?.ruleId && !!rule;
+  const hasOriginalRuleLink = !!booking?.originalRuleId && !!rule && !hasActiveRuleLink;
+  const isPeriodicBooking = booking?.ruleId || booking?.originalRuleId || (booking?.bookingType === 'weekly' || booking?.bookingType === 'monthly');
 
   const [showEdit, setShowEdit] = useState(false);
 
@@ -235,11 +238,11 @@ export default function BookingDetail({ isOpen, onClose, booking, onViewRule }: 
             )}
           </div>
 
-          {(booking.ruleId || (booking.bookingType === 'weekly' || booking.bookingType === 'monthly')) && (
+          {isPeriodicBooking && (
             <div>
               <h4 className="text-sm font-medium text-gray-700 mb-3">来源规则</h4>
               <div className="bg-white rounded-xl border border-gray-200 p-4">
-                {booking.ruleId && rule ? (
+                {hasActiveRuleLink ? (
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <Link2 className="w-4 h-4 text-primary-500" />
@@ -257,14 +260,31 @@ export default function BookingDetail({ isOpen, onClose, booking, onViewRule }: 
                       查看规则
                     </Button>
                   </div>
+                ) : hasOriginalRuleLink ? (
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <Link2 className="w-4 h-4 text-gray-400" />
+                      <span className="text-sm font-medium text-gray-700">{rule.name}</span>
+                      <div className="relative group">
+                        <Badge variant="warning">已单独修改</Badge>
+                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-white text-xs rounded whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
+                          此订场已脱离原周期规则，但仍可查看原规则
+                        </div>
+                      </div>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onViewRule?.(booking.originalRuleId!)}
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      查看原规则
+                    </Button>
+                  </div>
                 ) : (
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2">
-                      <Link2 className="w-4 h-4 text-gray-400" />
-                      <span className="text-sm text-gray-500">
-                        {rule ? rule.name : '原周期规则'}
-                      </span>
-                    </div>
+                    <Link2 className="w-4 h-4 text-gray-400" />
+                    <span className="text-sm text-gray-500">原周期规则</span>
                     <div className="relative group">
                       <Badge variant="warning">已单独修改</Badge>
                       <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-white text-xs rounded whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">

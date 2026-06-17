@@ -172,9 +172,23 @@ export const billService = {
 
     if (updatedBill.status === 'paid') {
       const bookingStore = useBookingStore.getState();
-      const booking = bookingStore.getBookingById(bill.bookingId!);
-      if (booking && booking.status === 'pending') {
-        bookingStore.updateBooking(booking.id, { status: 'confirmed' });
+      
+      if (updatedBill.isMonthly && updatedBill.monthlyBillIds && updatedBill.monthlyBillIds.length > 0) {
+        const allBills = store.bills;
+        for (const subBillId of updatedBill.monthlyBillIds) {
+          const subBill = allBills.find((b) => b.id === subBillId);
+          if (subBill?.bookingId) {
+            const booking = bookingStore.getBookingById(subBill.bookingId);
+            if (booking && booking.status === 'pending') {
+              bookingStore.updateBooking(booking.id, { status: 'confirmed' });
+            }
+          }
+        }
+      } else if (bill.bookingId) {
+        const booking = bookingStore.getBookingById(bill.bookingId);
+        if (booking && booking.status === 'pending') {
+          bookingStore.updateBooking(booking.id, { status: 'confirmed' });
+        }
       }
     }
 
@@ -290,5 +304,20 @@ export const billService = {
   generateBillNo: (): string => {
     const store = useBillStore.getState();
     return store.generateBillNo();
+  },
+
+  generateMonthlyBill: (ruleId: string, month: string, ruleName: string, participantNames: string[], bookingIds: string[]): Bill => {
+    const store = useBillStore.getState();
+    return store.generateMonthlyBill(ruleId, month, ruleName, participantNames, bookingIds);
+  },
+
+  getMonthlyBills: (): Bill[] => {
+    const store = useBillStore.getState();
+    return store.getMonthlyBills();
+  },
+
+  getMonthlyBillsByRuleId: (ruleId: string): Bill[] => {
+    const store = useBillStore.getState();
+    return store.getMonthlyBillsByRuleId(ruleId);
   },
 };

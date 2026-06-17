@@ -116,24 +116,35 @@ export default function Matching() {
   }, [matchings, dateFilter, courtFilter, playerFilter, searchQuery]);
 
   const recommendedMatchings = useMemo(() => {
-    const eligible = matchings.filter((m) => {
-      if (m.status === 'cancelled') return false;
+    const joinable = matchings.filter((m) => {
+      if (m.status !== 'recruiting') return false;
+      if (m.currentPlayers >= m.maxPlayers) return false;
       if (currentUser && m.players.some((p) => p.userId === currentUser.id)) return false;
       return true;
     });
 
     if (currentUser?.level) {
-      const sameLevel = eligible
+      const sameLevel = joinable
         .filter((m) => m.level !== 'any' && m.level === currentUser.level)
-        .sort((a, b) => new Date(a.matchDate).getTime() - new Date(b.matchDate).getTime());
-      const others = eligible
+        .sort((a, b) => {
+          const slotsA = a.maxPlayers - a.currentPlayers;
+          const slotsB = b.maxPlayers - b.currentPlayers;
+          if (slotsB !== slotsA) return slotsB - slotsA;
+          return a.matchDate.localeCompare(b.matchDate);
+        });
+      const others = joinable
         .filter((m) => m.level === 'any' || m.level !== currentUser.level)
-        .sort((a, b) => new Date(a.matchDate).getTime() - new Date(b.matchDate).getTime());
+        .sort((a, b) => {
+          const slotsA = a.maxPlayers - a.currentPlayers;
+          const slotsB = b.maxPlayers - b.currentPlayers;
+          if (slotsB !== slotsA) return slotsB - slotsA;
+          return a.matchDate.localeCompare(b.matchDate);
+        });
       return [...sameLevel, ...others].slice(0, 4);
     }
 
-    const sorted = [...eligible].sort((a, b) => {
-      const dateDiff = new Date(a.matchDate).getTime() - new Date(b.matchDate).getTime();
+    const sorted = [...joinable].sort((a, b) => {
+      const dateDiff = a.matchDate.localeCompare(b.matchDate);
       if (dateDiff !== 0) return dateDiff;
       return (b.maxPlayers - b.currentPlayers) - (a.maxPlayers - a.currentPlayers);
     });
