@@ -141,7 +141,7 @@ export default function Matching() {
 
   const getMatchTags = (matching: Matching) => {
     const tags: { type: 'level'; label: string }[] = [];
-    if (currentUser && matching.level !== 'any') {
+    if (currentUser?.level && matching.level !== 'any' && currentUser.level === matching.level) {
       tags.push({ type: 'level', label: '同水平' });
     }
     return tags;

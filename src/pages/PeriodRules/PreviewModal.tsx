@@ -26,9 +26,11 @@ interface PreviewItem {
   isAvailable: boolean;
 }
 
-export default function PreviewModal({ isOpen, onClose, rule, participantIds = [] }: PreviewModalProps) {
+export default function PreviewModal({ isOpen, onClose, rule, participantIds }: PreviewModalProps) {
   const { courts } = useCourtStore();
   const { users } = useUserStore();
+
+  const resolvedParticipantIds = participantIds || rule?.participantIds || [];
 
   const previewData = useMemo((): PreviewItem[] => {
     if (!rule) return [];
@@ -46,13 +48,13 @@ export default function PreviewModal({ isOpen, onClose, rule, participantIds = [
         startDate: rule.startDate,
         maxWeeks: rule.maxWeeks,
         endDate: rule.endDate,
-        participantIds,
+        participantIds: resolvedParticipantIds,
       });
       return preview;
     } catch {
       return [];
     }
-  }, [rule, participantIds]);
+  }, [rule, resolvedParticipantIds]);
 
   const groupedByWeek = useMemo(() => {
     const groups: Record<string, PreviewItem[]> = {};
@@ -80,7 +82,7 @@ export default function PreviewModal({ isOpen, onClose, rule, participantIds = [
   };
 
   const getParticipantNames = () => {
-    return participantIds
+    return resolvedParticipantIds
       .map((id) => users.find((u) => u.id === id)?.realName)
       .filter(Boolean)
       .join('、');
@@ -92,7 +94,7 @@ export default function PreviewModal({ isOpen, onClose, rule, participantIds = [
       return;
     }
     try {
-      periodService.generateBookingsForRule(rule.id, participantIds);
+      periodService.generateBookingsForRule(rule.id, resolvedParticipantIds);
       alert('成功生成 ' + availableCount + ' 个订场');
       onClose();
     } catch (error) {
@@ -137,7 +139,7 @@ export default function PreviewModal({ isOpen, onClose, rule, participantIds = [
               <span>{getCourtName(rule.courtId)}</span>
             </div>
           </div>
-          {participantIds.length > 0 && (
+          {resolvedParticipantIds.length > 0 && (
             <div className="mt-2 text-sm text-gray-600">
               <span className="text-gray-500">参与人：</span>
               {getParticipantNames()}

@@ -73,12 +73,42 @@ const generateBookingDates = (
   const weekStartRef = new Date(start);
   weekStartRef.setDate(start.getDate() - start.getDay());
 
-  let current = new Date(start);
-  current.setHours(0, 0, 0, 0);
-
   const maxDate = maxWeeks
     ? new Date(weekStartRef.getTime() + maxWeeks * 7 * 24 * 60 * 60 * 1000)
     : null;
+
+  if (cycleType === 'monthly') {
+    const startDayOfWeek = start.getDay();
+    const startDateNum = start.getDate();
+    const nthOfWeek = Math.ceil(startDateNum / 7);
+
+    let year = start.getFullYear();
+    let month = start.getMonth();
+
+    while (true) {
+      const candidate = getNthDayOfWeekInMonth(year, month, startDayOfWeek, nthOfWeek);
+      if (candidate && candidate >= start) {
+        if (end && candidate > end) break;
+        if (maxDate && candidate > maxDate) break;
+        if (dates.length > 24) break;
+        dates.push(formatDate(candidate));
+      }
+
+      month++;
+      if (month > 11) {
+        month = 0;
+        year++;
+      }
+
+      if (end && new Date(year, month, 1) > end) break;
+      if (maxDate && new Date(year, month, 1) > maxDate) break;
+    }
+
+    return dates;
+  }
+
+  let current = new Date(start);
+  current.setHours(0, 0, 0, 0);
 
   while (true) {
     if (end && current > end) break;
@@ -98,9 +128,6 @@ const generateBookingDates = (
         shouldInclude = true;
       } else if (cycleType === 'biweekly') {
         shouldInclude = weeksDiff % 2 === 0;
-      } else if (cycleType === 'monthly') {
-        const monthDiff = (current.getFullYear() - start.getFullYear()) * 12 + (current.getMonth() - start.getMonth());
-        shouldInclude = monthDiff % 1 === 0 && current.getDate() <= 7;
       }
 
       if (shouldInclude && current >= start) {
@@ -112,6 +139,16 @@ const generateBookingDates = (
   }
 
   return dates;
+};
+
+const getNthDayOfWeekInMonth = (year: number, month: number, dayOfWeek: number, nth: number): Date | null => {
+  const firstDay = new Date(year, month, 1);
+  const firstDayOfWeek = firstDay.getDay();
+  let date = 1 + ((dayOfWeek - firstDayOfWeek + 7) % 7);
+  date += (nth - 1) * 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  if (date > daysInMonth) return null;
+  return new Date(year, month, date);
 };
 
 export const usePeriodStore = create<PeriodState & PeriodActions>()(

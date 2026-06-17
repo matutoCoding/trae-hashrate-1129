@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 export type UserRole = 'admin' | 'cashier' | 'member' | 'vip';
+export type UserLevel = 'beginner' | 'intermediate' | 'advanced';
 
 export interface User {
   id: string;
@@ -11,6 +12,7 @@ export interface User {
   avatar?: string;
   balance: number;
   vipLevel?: number;
+  level?: UserLevel;
   createdAt: string;
   status: 'active' | 'inactive';
 }
@@ -54,6 +56,7 @@ export const users: User[] = [
     role: 'vip',
     balance: 2580,
     vipLevel: 3,
+    level: 'advanced',
     createdAt: '2023-06-01T00:00:00.000Z',
     status: 'active',
   },
@@ -64,6 +67,7 @@ export const users: User[] = [
     phone: '13900000002',
     role: 'member',
     balance: 860,
+    level: 'intermediate',
     createdAt: '2023-08-15T00:00:00.000Z',
     status: 'active',
   },
@@ -74,6 +78,7 @@ export const users: User[] = [
     phone: '13900000003',
     role: 'member',
     balance: 320,
+    level: 'beginner',
     createdAt: '2023-09-20T00:00:00.000Z',
     status: 'active',
   },

@@ -69,10 +69,10 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
   const getBookingStyle = (booking: Booking) => {
     const [startH, startM] = booking.startTime.split(':').map(Number);
     const [endH, endM] = booking.endTime.split(':').map(Number);
-    const startMinutes = (startH - 8) * 60 + (startM || 0);
-    const endMinutes = (endH - 8) * 60 + (endM || 0);
-    const top = startMinutes;
-    const height = Math.max(endMinutes - startMinutes - 2, 20);
+    const startSlotOffset = (startH - 8) + (startM || 0) / 60;
+    const endSlotOffset = (endH - 8) + (endM || 0) / 60;
+    const top = startSlotOffset * SLOT_HEIGHT;
+    const height = Math.max((endSlotOffset - startSlotOffset) * SLOT_HEIGHT - 2, 20);
     return { top: `${top}px`, height: `${height}px` };
   };
 

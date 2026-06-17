@@ -78,7 +78,7 @@ export default function PeriodRules() {
 
   const handleGenerateBookings = (rule: BookingRule) => {
     try {
-      periodService.generateBookingsForRule(rule.id);
+      periodService.generateBookingsForRule(rule.id, rule.participantIds);
       alert('订场生成成功');
     } catch (error) {
       console.error('生成订场失败:', error);
@@ -299,6 +299,7 @@ export default function PeriodRules() {
         isOpen={showPreview}
         onClose={() => setShowPreview(false)}
         rule={previewRule}
+        participantIds={previewRule?.participantIds}
       />
     </div>
   );
