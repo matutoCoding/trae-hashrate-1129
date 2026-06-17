@@ -140,15 +140,9 @@ export default function Matching() {
   };
 
   const getMatchTags = (matching: Matching) => {
-    const tags: { type: 'friend' | 'level' | 'group'; label: string }[] = [];
-    if (Math.random() > 0.7) {
-      tags.push({ type: 'friend', label: '好友' });
-    }
+    const tags: { type: 'level'; label: string }[] = [];
     if (currentUser && matching.level !== 'any') {
       tags.push({ type: 'level', label: '同水平' });
-    }
-    if (Math.random() > 0.8) {
-      tags.push({ type: 'group', label: '同群' });
     }
     return tags;
   };

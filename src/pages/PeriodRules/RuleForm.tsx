@@ -68,12 +68,12 @@ export default function RuleForm({ isOpen, onClose, editingRule }: RuleFormProps
     if (editingRule && isOpen) {
       setFormData({
         name: editingRule.name,
-        cycleType: 'weekly',
+        cycleType: editingRule.cycleType || 'weekly',
         daysOfWeek: editingRule.daysOfWeek,
         startTime: editingRule.startTime,
         endTime: editingRule.endTime,
         courtIds: [editingRule.courtId],
-        participantIds: [],
+        participantIds: editingRule.participantIds || [],
         weeksCount: editingRule.maxWeeks || 12,
         startDate: editingRule.startDate,
       });
@@ -141,6 +141,7 @@ export default function RuleForm({ isOpen, onClose, editingRule }: RuleFormProps
         name: formData.name,
         description: formData.name,
         courtId: formData.courtIds[0],
+        cycleType: formData.cycleType,
         daysOfWeek: formData.daysOfWeek,
         startTime: formData.startTime,
         endTime: formData.endTime,
@@ -186,6 +187,7 @@ export default function RuleForm({ isOpen, onClose, editingRule }: RuleFormProps
   const previewRule = editingRule
     ? {
         ...editingRule,
+        cycleType: formData.cycleType,
         daysOfWeek: formData.daysOfWeek,
         startTime: formData.startTime,
         endTime: formData.endTime,
@@ -198,6 +200,7 @@ export default function RuleForm({ isOpen, onClose, editingRule }: RuleFormProps
         name: formData.name,
         description: formData.name,
         courtId: formData.courtIds[0] || '',
+        cycleType: formData.cycleType,
         daysOfWeek: formData.daysOfWeek,
         startTime: formData.startTime,
         endTime: formData.endTime,

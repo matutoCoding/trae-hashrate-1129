@@ -36,6 +36,7 @@ export default function PreviewModal({ isOpen, onClose, rule, participantIds = [
     try {
       const preview = periodService.previewGeneratedBookings({
         courtId: rule.courtId,
+        cycleType: rule.cycleType || 'weekly',
         daysOfWeek: rule.daysOfWeek,
         startTime: rule.startTime,
         endTime: rule.endTime,

@@ -1,7 +1,8 @@
 import { usePeriodStore } from '../store';
 import { useBookingStore } from '../store';
 import { useCourtStore } from '../store';
-import type { BookingRule, RuleStatus, DayOfWeek } from '../mock/rules';
+import { useUserStore } from '../store';
+import type { BookingRule, RuleStatus, DayOfWeek, CycleType } from '../mock/rules';
 import type { Booking } from '../mock/bookings';
 import { validateRequired, validateTimeRange } from '../utils/validation';
 import { formatDate, addDaysToDate } from '../utils/dateUtils';
@@ -11,6 +12,7 @@ interface CreatePeriodRuleParams {
   name: string;
   description: string;
   courtId: string;
+  cycleType?: CycleType;
   daysOfWeek: DayOfWeek[];
   startTime: string;
   endTime: string;
@@ -29,6 +31,7 @@ interface UpdatePeriodRuleParams {
   name?: string;
   description?: string;
   courtId?: string;
+  cycleType?: CycleType;
   daysOfWeek?: DayOfWeek[];
   startTime?: string;
   endTime?: string;
@@ -40,6 +43,7 @@ interface UpdatePeriodRuleParams {
   endDate?: string;
   autoRenew?: boolean;
   status?: RuleStatus;
+  participantIds?: string[];
 }
 
 interface GeneratedBookingPreview {
@@ -76,33 +80,55 @@ export const periodService = {
   generatePeriodDates: (
     startDate: string,
     daysOfWeek: number[],
+    cycleType: CycleType,
     maxWeeks?: number,
     endDate?: string
   ): string[] => {
     const dates: string[] = [];
-    const start = new Date(startDate);
-    const end = endDate ? new Date(endDate) : null;
+    const start = new Date(startDate + 'T00:00:00');
+    const end = endDate ? new Date(endDate + 'T00:00:00') : null;
+    const weekStartRef = new Date(start);
+    weekStartRef.setDate(start.getDate() - start.getDay());
+
     let current = new Date(start);
-    let weekCount = 0;
-    const maxIterations = 366 * 2;
+    current.setHours(0, 0, 0, 0);
+
+    const maxDate = maxWeeks
+      ? new Date(weekStartRef.getTime() + maxWeeks * 7 * 24 * 60 * 60 * 1000)
+      : null;
+
     let iterations = 0;
+    const maxIterations = 366 * 2;
 
     while (iterations < maxIterations) {
       iterations++;
-      if (maxWeeks && weekCount >= maxWeeks) break;
       if (end && current > end) break;
-      if (weekCount > 520) break;
+      if (maxDate && current > maxDate) break;
 
       const currentDayOfWeek = current.getDay();
+
       if (daysOfWeek.includes(currentDayOfWeek)) {
-        dates.push(formatDate(current, 'yyyy-MM-dd'));
+        const weekStart = new Date(current);
+        weekStart.setDate(current.getDate() - current.getDay());
+        const weeksDiff = Math.round((weekStart.getTime() - weekStartRef.getTime()) / (7 * 24 * 60 * 60 * 1000));
+
+        let shouldInclude = false;
+
+        if (cycleType === 'weekly') {
+          shouldInclude = true;
+        } else if (cycleType === 'biweekly') {
+          shouldInclude = weeksDiff % 2 === 0;
+        } else if (cycleType === 'monthly') {
+          const monthDiff = (current.getFullYear() - start.getFullYear()) * 12 + (current.getMonth() - start.getMonth());
+          shouldInclude = monthDiff % 1 === 0 && current.getDate() <= 7;
+        }
+
+        if (shouldInclude && current >= start) {
+          dates.push(formatDate(current, 'yyyy-MM-dd'));
+        }
       }
 
       current = addDaysToDate(current, 1);
-
-      if (current.getDay() === start.getDay()) {
-        weekCount++;
-      }
     }
 
     return dates;
@@ -137,6 +163,7 @@ export const periodService = {
     const dates = periodService.generatePeriodDates(
       params.startDate,
       params.daysOfWeek,
+      params.cycleType || 'weekly',
       params.maxWeeks,
       params.endDate
     );
@@ -233,6 +260,7 @@ export const periodService = {
       name: params.name,
       description: params.description,
       courtId: params.courtId,
+      cycleType: params.cycleType || 'weekly',
       daysOfWeek: params.daysOfWeek,
       startTime: params.startTime,
       endTime: params.endTime,
@@ -244,6 +272,7 @@ export const periodService = {
       startDate: params.startDate,
       endDate: params.endDate,
       autoRenew: params.autoRenew,
+      participantIds: params.participantIds,
       status: 'active',
     });
 
@@ -260,15 +289,23 @@ export const periodService = {
     }
 
     const bookingStore = useBookingStore.getState();
+    const userState = useUserStore.getState();
     const dates = periodService.generatePeriodDates(
       rule.startDate,
       rule.daysOfWeek,
+      rule.cycleType || 'weekly',
       rule.maxWeeks,
       rule.endDate
     );
 
     const price = rule.discountPrice || rule.price;
     const createdBookings: Booking[] = [];
+
+    const resolvedParticipantIds = participantIds || rule.participantIds || [];
+    const participantNames = resolvedParticipantIds.map((id) => {
+      const user = userState.users.find((u) => u.id === id);
+      return user?.realName || '';
+    }).filter(Boolean);
 
     for (const date of dates) {
       const isAvailable = bookingStore.checkCourtAvailability(
@@ -282,7 +319,7 @@ export const periodService = {
       const booking = bookingStore.createBooking({
         userId: rule.userId,
         courtId: rule.courtId,
-        bookingType: 'weekly',
+        bookingType: rule.cycleType === 'monthly' ? 'monthly' : 'weekly',
         ruleId: rule.id,
         bookingDate: date,
         startTime: rule.startTime,
@@ -291,7 +328,8 @@ export const periodService = {
         price: price * rule.duration,
         finalAmount: price * rule.duration,
         status: 'confirmed',
-        playerCount: participantIds?.length || 0,
+        playerCount: participantNames.length || undefined,
+        playerNames: participantNames.length > 0 ? participantNames : undefined,
       });
 
       createdBookings.push(booking);

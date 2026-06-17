@@ -1,10 +1,11 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { v4 as uuidv4 } from 'uuid';
-import { rules, type BookingRule, type RuleStatus } from '../mock/rules';
+import { rules, type BookingRule, type RuleStatus, type CycleType } from '../mock/rules';
 import type { Booking } from '../mock/bookings';
 import { getLocalStorage, setLocalStorage } from '../utils/storage';
 import { useBookingStore } from './bookingStore';
+import { useUserStore } from './userStore';
 
 interface PeriodState {
   rules: BookingRule[];
@@ -62,30 +63,52 @@ const calculateDuration = (startTime: string, endTime: string): number => {
 const generateBookingDates = (
   startDate: string,
   daysOfWeek: number[],
+  cycleType: CycleType,
   maxWeeks?: number,
   endDate?: string
 ): string[] => {
   const dates: string[] = [];
-  const start = new Date(startDate);
-  const end = endDate ? new Date(endDate) : null;
+  const start = new Date(startDate + 'T00:00:00');
+  const end = endDate ? new Date(endDate + 'T00:00:00') : null;
+  const weekStartRef = new Date(start);
+  weekStartRef.setDate(start.getDate() - start.getDay());
+
   let current = new Date(start);
-  let weekCount = 0;
+  current.setHours(0, 0, 0, 0);
+
+  const maxDate = maxWeeks
+    ? new Date(weekStartRef.getTime() + maxWeeks * 7 * 24 * 60 * 60 * 1000)
+    : null;
 
   while (true) {
-    if (maxWeeks && weekCount >= maxWeeks) break;
     if (end && current > end) break;
-    if (weekCount > 52) break;
+    if (maxDate && current > maxDate) break;
+    if (dates.length > 365 * 2) break;
 
     const currentDayOfWeek = current.getDay();
+
     if (daysOfWeek.includes(currentDayOfWeek)) {
-      dates.push(formatDate(current));
+      const weekStart = new Date(current);
+      weekStart.setDate(current.getDate() - current.getDay());
+      const weeksDiff = Math.round((weekStart.getTime() - weekStartRef.getTime()) / (7 * 24 * 60 * 60 * 1000));
+
+      let shouldInclude = false;
+
+      if (cycleType === 'weekly') {
+        shouldInclude = true;
+      } else if (cycleType === 'biweekly') {
+        shouldInclude = weeksDiff % 2 === 0;
+      } else if (cycleType === 'monthly') {
+        const monthDiff = (current.getFullYear() - start.getFullYear()) * 12 + (current.getMonth() - start.getMonth());
+        shouldInclude = monthDiff % 1 === 0 && current.getDate() <= 7;
+      }
+
+      if (shouldInclude && current >= start) {
+        dates.push(formatDate(current));
+      }
     }
 
     current = addDays(current, 1);
-
-    if (current.getDay() === start.getDay()) {
-      weekCount++;
-    }
   }
 
   return dates;
@@ -145,6 +168,7 @@ export const usePeriodStore = create<PeriodState & PeriodActions>()(
         const dates = generateBookingDates(
           ruleData.startDate,
           ruleData.daysOfWeek,
+          ruleData.cycleType || 'weekly',
           ruleData.maxWeeks,
           ruleData.endDate
         );
@@ -176,9 +200,11 @@ export const usePeriodStore = create<PeriodState & PeriodActions>()(
         if (!rule || rule.status !== 'active') return [];
 
         const bookingState = useBookingStore.getState();
+        const userState = useUserStore.getState();
         const dates = generateBookingDates(
           rule.startDate,
           rule.daysOfWeek,
+          rule.cycleType || 'weekly',
           rule.maxWeeks,
           rule.endDate
         );
@@ -186,6 +212,11 @@ export const usePeriodStore = create<PeriodState & PeriodActions>()(
         const duration = calculateDuration(rule.startTime, rule.endTime);
         const price = rule.discountPrice || rule.price;
         const createdBookings: Booking[] = [];
+
+        const participantNames = (rule.participantIds || []).map((id) => {
+          const user = userState.users.find((u) => u.id === id);
+          return user?.realName || '';
+        }).filter(Boolean);
 
         for (const date of dates) {
           if (checkAvailability) {
@@ -201,7 +232,7 @@ export const usePeriodStore = create<PeriodState & PeriodActions>()(
           const newBooking = bookingState.createBooking({
             userId: rule.userId,
             courtId: rule.courtId,
-            bookingType: 'weekly',
+            bookingType: rule.cycleType === 'monthly' ? 'monthly' : 'weekly',
             ruleId: rule.id,
             bookingDate: date,
             startTime: rule.startTime,
@@ -210,6 +241,8 @@ export const usePeriodStore = create<PeriodState & PeriodActions>()(
             price: price * duration,
             finalAmount: price * duration,
             status: 'confirmed',
+            playerCount: participantNames.length || undefined,
+            playerNames: participantNames.length > 0 ? participantNames : undefined,
           });
 
           createdBookings.push(newBooking);
