@@ -1,15 +1,19 @@
 import { useState, useMemo, useEffect } from 'react';
-import { Search, Calendar, Filter, Eye, CreditCard, RefreshCw, XCircle, ChevronUp, ChevronDown } from 'lucide-react';
+import { Search, Calendar, Filter, Eye, CreditCard, RefreshCw, XCircle, ChevronUp, ChevronDown, FileText, ChevronRight, Users } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Table, TableHeader, TableBody, TableRow, TableCell } from '@/components/ui/Table';
 import { StatusBadge } from '@/components/common/StatusBadge';
+import { Badge } from '@/components/ui/Badge';
 import { billService } from '@/services/billService';
 import { formatDate } from '@/utils/dateUtils';
 import { formatCurrency } from '@/utils/numberUtils';
 import { cn } from '@/lib/utils';
+import { usePeriodStore } from '@/store';
+import { useBookingStore } from '@/store';
+import { useCourtStore } from '@/store';
 import type { Bill, BillStatus } from '@/mock/bills';
 import BillDetail from './BillDetail';
 import PaymentModal from './PaymentModal';
@@ -45,6 +49,59 @@ export default function Bills() {
   const [selectedBill, setSelectedBill] = useState<Bill | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [isPaymentOpen, setIsPaymentOpen] = useState(false);
+
+  const [expandedRule, setExpandedRule] = useState<string | null>(null);
+
+  const { rules } = usePeriodStore();
+  const { bookings } = useBookingStore();
+  const { courts } = useCourtStore();
+
+  const periodSummary = useMemo(() => {
+    const now = new Date();
+    const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    
+    return rules
+      .filter((rule) => rule.status === 'active')
+      .map((rule) => {
+        const ruleBookings = bookings.filter(
+          (b) => b.ruleId === rule.id && b.bookingDate.startsWith(currentMonth) && b.status !== 'cancelled'
+        );
+        const ruleBills = bills.filter(
+          (b) => ruleBookings.some((rb) => rb.id === b.bookingId)
+        );
+
+        const court = courts.find((c) => c.id === rule.courtId);
+        const totalOriginal = ruleBills.reduce((s, b) => s + b.originalAmount, 0);
+        const totalDiscount = ruleBills.reduce((s, b) => s + (b.discountAmount || 0), 0);
+        const totalFinal = ruleBills.reduce((s, b) => s + b.finalAmount, 0);
+        const totalPaid = ruleBills
+          .filter((b) => b.status === 'paid')
+          .reduce((s, b) => s + (b.paidAmount || b.finalAmount), 0);
+        const totalUnpaid = ruleBills
+          .filter((b) => b.status === 'pending' || b.status === 'overdue')
+          .reduce((s, b) => s + b.finalAmount - (b.paidAmount || 0), 0);
+
+        return {
+          ruleId: rule.id,
+          ruleName: rule.name,
+          courtName: court?.name || '未知球场',
+          participantIds: rule.participantIds || [],
+          cycleType: rule.cycleType,
+          bookingCount: ruleBookings.length,
+          billCount: ruleBills.length,
+          totalOriginal,
+          totalDiscount,
+          totalFinal,
+          totalPaid,
+          totalUnpaid,
+          details: ruleBills.map((bill) => ({
+            bill,
+            booking: ruleBookings.find((rb) => rb.id === bill.bookingId),
+          })),
+        };
+      })
+      .filter((s) => s.bookingCount > 0);
+  }, [rules, bookings, bills, courts]);
 
   useEffect(() => {
     loadBills();
@@ -228,6 +285,124 @@ export default function Bills() {
             </CardContent>
           </Card>
         </div>
+
+        {periodSummary.length > 0 && (
+          <Card className="mb-6">
+            <CardHeader>
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-primary-500" />
+                <CardTitle>周期规则月结汇总</CardTitle>
+                <Badge variant="info" className="ml-2">本月</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {periodSummary.map((summary) => (
+                <div key={summary.ruleId} className="border border-gray-200 rounded-lg overflow-hidden">
+                  <div
+                    className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 transition-colors"
+                    onClick={() => setExpandedRule(expandedRule === summary.ruleId ? null : summary.ruleId)}
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-2">
+                        <ChevronRight className={cn(
+                          'w-4 h-4 text-gray-400 transition-transform',
+                          expandedRule === summary.ruleId && 'rotate-90'
+                        )} />
+                        <div>
+                          <div className="font-medium text-gray-900">{summary.ruleName}</div>
+                          <div className="text-xs text-gray-500 flex items-center gap-2 mt-0.5">
+                            <span>{summary.courtName}</span>
+                            <span>·</span>
+                            <span>{summary.bookingCount}次订场</span>
+                            {summary.participantIds.length > 0 && (
+                              <>
+                                <span>·</span>
+                                <span className="flex items-center gap-0.5">
+                                  <Users className="w-3 h-3" />
+                                  {summary.participantIds.length}人
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-6 text-sm">
+                      <div className="text-right">
+                        <div className="text-gray-500">原价</div>
+                        <div className="font-medium text-gray-700">{formatCurrency(summary.totalOriginal)}</div>
+                      </div>
+                      {summary.totalDiscount > 0 && (
+                        <div className="text-right">
+                          <div className="text-gray-500">优惠</div>
+                          <div className="font-medium text-red-500">-{formatCurrency(summary.totalDiscount)}</div>
+                        </div>
+                      )}
+                      <div className="text-right">
+                        <div className="text-gray-500">应付</div>
+                        <div className="font-bold text-gray-900">{formatCurrency(summary.totalFinal)}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-gray-500">已付</div>
+                        <div className="font-medium text-green-600">{formatCurrency(summary.totalPaid)}</div>
+                      </div>
+                      {summary.totalUnpaid > 0 && (
+                        <div className="text-right">
+                          <div className="text-gray-500">待付</div>
+                          <div className="font-medium text-orange-600">{formatCurrency(summary.totalUnpaid)}</div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {expandedRule === summary.ruleId && summary.details.length > 0 && (
+                    <div className="border-t border-gray-200 bg-gray-50/50">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="text-xs text-gray-500 border-b border-gray-200">
+                            <th className="text-left px-4 py-2 font-medium">日期</th>
+                            <th className="text-left px-4 py-2 font-medium">时段</th>
+                            <th className="text-left px-4 py-2 font-medium">球场</th>
+                            <th className="text-right px-4 py-2 font-medium">原价</th>
+                            <th className="text-right px-4 py-2 font-medium">优惠</th>
+                            <th className="text-right px-4 py-2 font-medium">实付</th>
+                            <th className="text-center px-4 py-2 font-medium">状态</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {summary.details.map(({ bill, booking }) => (
+                            <tr key={bill.id} className="border-b border-gray-100 last:border-b-0 hover:bg-white">
+                              <td className="px-4 py-2 text-gray-700">
+                                {booking?.bookingDate || '-'}
+                              </td>
+                              <td className="px-4 py-2 text-gray-700">
+                                {booking?.startTime}-{booking?.endTime || '-'}
+                              </td>
+                              <td className="px-4 py-2 text-gray-700">
+                                {booking ? courts.find((c) => c.id === booking.courtId)?.name || '-' : '-'}
+                              </td>
+                              <td className="px-4 py-2 text-right text-gray-700">
+                                {formatCurrency(bill.originalAmount)}
+                              </td>
+                              <td className="px-4 py-2 text-right text-red-500">
+                                {bill.discountAmount ? `-${formatCurrency(bill.discountAmount)}` : '-'}
+                              </td>
+                              <td className="px-4 py-2 text-right font-medium text-gray-900">
+                                {formatCurrency(bill.finalAmount)}
+                              </td>
+                              <td className="px-4 py-2 text-center">
+                                <StatusBadge status={bill.status as BillStatus} type="bill" />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="mb-6">
           <CardContent className="py-4">

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Search, Calendar, Eye, Edit, X, FileText, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -49,6 +50,7 @@ const typeLabelMap: Record<BookingType, string> = {
 };
 
 export default function Bookings() {
+  const navigate = useNavigate();
   const { bookings } = useBookingStore();
   const { courts } = useCourtStore();
   const { users } = useUserStore();
@@ -454,6 +456,7 @@ export default function Bookings() {
         isOpen={showDetail}
         onClose={() => setShowDetail(false)}
         booking={selectedBooking}
+        onViewRule={() => navigate('/rules')}
       />
 
       <BookingEdit

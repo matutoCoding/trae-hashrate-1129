@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Plus, Edit, Pause, Play, Calendar, Trash2, Eye, Users, MapPin, Clock } from 'lucide-react';
+import { Plus, Edit, Pause, Play, Calendar, Trash2, Eye, Users, MapPin, Clock, SlidersHorizontal } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import type { BookingRule, RuleStatus } from '@/mock/rules';
 import RuleForm from './RuleForm';
 import PreviewModal from './PreviewModal';
+import BatchAdjustModal from './BatchAdjustModal';
 
 type FilterStatus = 'all' | RuleStatus | 'expired';
 
@@ -41,6 +42,8 @@ export default function PeriodRules() {
   const [editingRule, setEditingRule] = useState<BookingRule | undefined>();
   const [showPreview, setShowPreview] = useState(false);
   const [previewRule, setPreviewRule] = useState<BookingRule | undefined>();
+  const [showBatchAdjust, setShowBatchAdjust] = useState(false);
+  const [batchAdjustRule, setBatchAdjustRule] = useState<BookingRule | undefined>();
 
   const filteredRules = useMemo(() => {
     return rules.filter((rule) => {
@@ -89,6 +92,11 @@ export default function PeriodRules() {
   const handlePreview = (rule: BookingRule) => {
     setPreviewRule(rule);
     setShowPreview(true);
+  };
+
+  const handleBatchAdjust = (rule: BookingRule) => {
+    setBatchAdjustRule(rule);
+    setShowBatchAdjust(true);
   };
 
   const handleDeleteRule = (rule: BookingRule) => {
@@ -268,6 +276,15 @@ export default function PeriodRules() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    onClick={() => handleBatchAdjust(rule)}
+                    disabled={status === 'expired' || getGeneratedCount(rule.id) === 0}
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                    批量调整
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => handleEditRule(rule)}
                   >
                     <Edit className="w-4 h-4" />
@@ -300,6 +317,13 @@ export default function PeriodRules() {
         onClose={() => setShowPreview(false)}
         rule={previewRule}
         participantIds={previewRule?.participantIds}
+      />
+
+      <BatchAdjustModal
+        isOpen={showBatchAdjust}
+        onClose={() => setShowBatchAdjust(false)}
+        rule={batchAdjustRule!}
+        onSuccess={() => setShowBatchAdjust(false)}
       />
     </div>
   );

@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Calendar, MapPin, Clock, Users, FileText, Edit, X, Eye } from 'lucide-react';
+import { Calendar, MapPin, Clock, Users, FileText, Edit, X, Eye, Link2 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -8,6 +8,7 @@ import { PriceBreakdown } from '@/components/common';
 import { useCourtStore } from '@/store';
 import { useUserStore } from '@/store';
 import { useBillStore } from '@/store';
+import { usePeriodStore } from '@/store';
 import { billService } from '@/services';
 import { bookingService } from '@/services';
 import { formatDate } from '@/utils/dateUtils';
@@ -20,6 +21,7 @@ interface BookingDetailProps {
   isOpen: boolean;
   onClose: () => void;
   booking?: Booking;
+  onViewRule?: (ruleId: string) => void;
 }
 
 const typeLabelMap: Record<string, string> = {
@@ -36,10 +38,11 @@ const paymentMethodMap: Record<string, string> = {
   balance: '余额支付',
 };
 
-export default function BookingDetail({ isOpen, onClose, booking }: BookingDetailProps) {
+export default function BookingDetail({ isOpen, onClose, booking, onViewRule }: BookingDetailProps) {
   const { courts } = useCourtStore();
   const { users } = useUserStore();
   const { bills } = useBillStore();
+  const rule = usePeriodStore((s) => s.getRuleById(booking?.ruleId || ''));
 
   const [showEdit, setShowEdit] = useState(false);
 
@@ -231,6 +234,48 @@ export default function BookingDetail({ isOpen, onClose, booking }: BookingDetai
               <p className="text-sm text-gray-500">暂无参与人信息</p>
             )}
           </div>
+
+          {(booking.ruleId || (booking.bookingType === 'weekly' || booking.bookingType === 'monthly')) && (
+            <div>
+              <h4 className="text-sm font-medium text-gray-700 mb-3">来源规则</h4>
+              <div className="bg-white rounded-xl border border-gray-200 p-4">
+                {booking.ruleId && rule ? (
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <Link2 className="w-4 h-4 text-primary-500" />
+                      <span className="text-sm font-medium text-gray-900">{rule.name}</span>
+                      {!booking.remark?.includes('周期规则变更') && (
+                        <Badge variant="success">周期订场</Badge>
+                      )}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onViewRule?.(booking.ruleId!)}
+                    >
+                      <Link2 className="w-3.5 h-3.5" />
+                      查看规则
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <Link2 className="w-4 h-4 text-gray-400" />
+                      <span className="text-sm text-gray-500">
+                        {rule ? rule.name : '原周期规则'}
+                      </span>
+                    </div>
+                    <div className="relative group">
+                      <Badge variant="warning">已单独修改</Badge>
+                      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-2 py-1 bg-gray-800 text-white text-xs rounded whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10">
+                        此订场已脱离原周期规则
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
 
           <div>
             <h4 className="text-sm font-medium text-gray-700 mb-3">价格明细</h4>

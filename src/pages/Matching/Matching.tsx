@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Search, Calendar, MapPin, Users, Plus, Eye, UserPlus, Filter } from 'lucide-react';
+import { Search, Calendar, MapPin, Users, Plus, Eye, UserPlus, Filter, Sparkles } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -115,6 +115,31 @@ export default function Matching() {
     return result;
   }, [matchings, dateFilter, courtFilter, playerFilter, searchQuery]);
 
+  const recommendedMatchings = useMemo(() => {
+    const eligible = matchings.filter((m) => {
+      if (m.status === 'cancelled') return false;
+      if (currentUser && m.players.some((p) => p.userId === currentUser.id)) return false;
+      return true;
+    });
+
+    if (currentUser?.level) {
+      const sameLevel = eligible
+        .filter((m) => m.level !== 'any' && m.level === currentUser.level)
+        .sort((a, b) => new Date(a.matchDate).getTime() - new Date(b.matchDate).getTime());
+      const others = eligible
+        .filter((m) => m.level === 'any' || m.level !== currentUser.level)
+        .sort((a, b) => new Date(a.matchDate).getTime() - new Date(b.matchDate).getTime());
+      return [...sameLevel, ...others].slice(0, 4);
+    }
+
+    const sorted = [...eligible].sort((a, b) => {
+      const dateDiff = new Date(a.matchDate).getTime() - new Date(b.matchDate).getTime();
+      if (dateDiff !== 0) return dateDiff;
+      return (b.maxPlayers - b.currentPlayers) - (a.maxPlayers - a.currentPlayers);
+    });
+    return sorted.slice(0, 4);
+  }, [matchings, currentUser]);
+
   const handleViewDetail = (matching: Matching) => {
     setSelectedMatching(matching);
     setShowDetail(true);
@@ -217,6 +242,63 @@ export default function Matching() {
           </div>
         </CardContent>
       </Card>
+
+      {recommendedMatchings.length > 0 && (
+        <div className="mb-6">
+          <div className="flex items-center gap-2 mb-3">
+            <Sparkles className="w-5 h-5 text-primary-500" />
+            <h2 className="text-lg font-bold text-gray-900">为你推荐</h2>
+            <span className="text-sm text-gray-500">
+              {currentUser?.level ? '根据你的水平优先推荐' : '按时间和空位推荐'}
+            </span>
+          </div>
+          <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide">
+            {recommendedMatchings.map((matching) => {
+              const tags = getMatchTags(matching);
+              const remainingSlots = matching.maxPlayers - matching.currentPlayers;
+              return (
+                <Card
+                  key={matching.id}
+                  className="flex-shrink-0 w-64 cursor-pointer card-hover"
+                  onClick={() => handleViewDetail(matching)}
+                >
+                  <CardContent className="p-3">
+                    <h4 className="font-semibold text-gray-900 text-sm line-clamp-1 mb-2">{matching.title}</h4>
+                    <div className="space-y-1 text-xs text-gray-600 mb-2">
+                      <div className="flex items-center gap-1">
+                        <Calendar className="w-3 h-3 text-gray-400" />
+                        <span>{matching.matchDate}</span>
+                        <span className="text-gray-400">·</span>
+                        <span>{matching.startTime}-{matching.endTime}</span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-gray-400" />
+                        <span>{matching.courtName}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1">
+                        <Badge variant="info" className="text-xs">
+                          {levelLabelMap[matching.level]}
+                        </Badge>
+                        {tags.map((tag, i) => (
+                          <span
+                            key={i}
+                            className={cn('px-1.5 py-0.5 rounded-full text-xs font-medium', getTagColor(tag.type))}
+                          >
+                            {tag.label}
+                          </span>
+                        ))}
+                      </div>
+                      <span className="text-xs text-orange-600 font-medium">余{remainingSlots}位</span>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {filteredMatchings.length === 0 ? (
         <Card>

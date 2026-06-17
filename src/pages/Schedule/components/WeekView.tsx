@@ -56,13 +56,10 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
     { locale: zhCN }
   )}`;
 
-  const getBookingsForDayAndCourt = (date: Date, courtId: string): Booking[] => {
+  const getBookingsForDay = (date: Date): Booking[] => {
     const dateStr = format(date, 'yyyy-MM-dd');
     return bookings.filter(
-      (b) =>
-        b.bookingDate === dateStr &&
-        b.courtId === courtId &&
-        b.status !== 'cancelled'
+      (b) => b.bookingDate === dateStr && b.status !== 'cancelled'
     );
   };
 
@@ -76,22 +73,8 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
     return { top: `${top}px`, height: `${height}px` };
   };
 
-  const checkConflict = (dateStr: string, courtId: string, startHour: number, endHour: number) => {
-    const existingBookings = bookings.filter(
-      (b) =>
-        b.bookingDate === dateStr &&
-        b.courtId === courtId &&
-        b.status !== 'cancelled'
-    );
-    return existingBookings.some((b) => {
-      const bStart = parseInt(b.startTime.split(':')[0], 10);
-      const bEnd = parseInt(b.endTime.split(':')[0], 10);
-      return startHour < bEnd && endHour > bStart;
-    });
-  };
-
-  const hasConflict = (booking: Booking) => {
-    return bookings.some(
+  const hasConflict = (booking: Booking, allBookings: Booking[]) => {
+    return allBookings.some(
       (b) =>
         b.id !== booking.id &&
         b.bookingDate === booking.bookingDate &&
@@ -104,11 +87,7 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
 
   const handleSlotClick = (date: Date, courtId: string, hour: number) => {
     const dateStr = format(date, 'yyyy-MM-dd');
-    const startHour = hour;
-    const endHour = hour + 1;
-    if (!checkConflict(dateStr, courtId, startHour, endHour)) {
-      onSlotClick(dateStr, courtId, `${String(startHour).padStart(2, '0')}:00`);
-    }
+    onSlotClick(dateStr, courtId, `${String(hour).padStart(2, '0')}:00`);
   };
 
   const goToPrevWeek = () => setCurrentWeekStart((prev) => subWeeks(prev, 1));
@@ -116,6 +95,8 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
   const goToToday = () => setCurrentWeekStart(startOfWeek(new Date(), { weekStartsOn: 1 }));
 
   const totalGridHeight = HOURS.length * SLOT_HEIGHT;
+  const courtCount = availableCourts.length || 1;
+  const dayColWidth = courtCount * 90;
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden animate-fade-in-up opacity-0 stagger-2">
@@ -147,61 +128,66 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
 
       <div className="overflow-x-auto scrollbar-thin">
         <div className="min-w-fit">
-          <div className="flex border-b border-gray-200">
+          <div className="flex border-b border-gray-200 bg-gray-50/50">
             <div className="w-14 flex-shrink-0 border-r border-gray-200">
               <div className="h-10 flex items-center justify-center text-xs text-gray-400">
                 时段
               </div>
-              <div className="h-8" />
+              <div className="h-6" />
             </div>
             {weekDays.map((date) => {
               const dayOfWeek = date.getDay();
               const today = isToday(date);
+              const dayBookings = getBookingsForDay(date);
+              const activeCourtIds = [...new Set(dayBookings.map((b) => b.courtId))];
+              const courtsToShow = availableCourts.length > 0 ? availableCourts : [];
+
               return (
                 <div
                   key={date.toISOString()}
                   className={cn(
-                    'flex-1 min-w-[140px] border-r border-gray-200 last:border-r-0',
-                    today && 'bg-primary-50/40'
+                    'flex-1 border-r border-gray-200 last:border-r-0',
+                    today && 'bg-primary-50/30'
                   )}
+                  style={{ minWidth: `${dayColWidth}px` }}
                 >
                   <div className={cn(
-                    'h-10 flex flex-col items-center justify-center',
-                    today && 'bg-primary-500 text-white -mx-px'
+                    'h-10 flex items-center justify-center border-b border-gray-200',
+                    today && 'bg-primary-500 -mx-px'
                   )}>
                     <span className={cn(
-                      'text-xs font-medium',
+                      'text-xs font-medium mr-1',
                       today ? 'text-white/80' : 'text-gray-500'
                     )}>
                       {DAY_NAMES[dayOfWeek]}
                     </span>
                     <span className={cn(
-                      'text-sm font-bold leading-tight',
+                      'text-sm font-bold',
                       today ? 'text-white' : 'text-gray-900'
                     )}>
                       {format(date, 'M/d')}
                     </span>
                   </div>
-                  <div className="h-8 flex items-center justify-center gap-1 px-1">
-                    {availableCourts.slice(0, 4).map((court) => (
+                  <div className="h-6 flex border-b border-gray-200/60">
+                    {courtsToShow.map((court) => (
                       <div
                         key={court.id}
-                        className="flex-1 text-center text-[10px] text-gray-400 truncate"
-                        title={court.name}
+                        className={cn(
+                          'flex-1 flex items-center justify-center text-[10px] border-r border-gray-200/40 last:border-r-0',
+                          activeCourtIds.includes(court.id) ? 'text-gray-600 font-medium' : 'text-gray-300'
+                        )}
+                        style={{ minWidth: '90px' }}
                       >
-                        {court.name.replace(/号场$/, '')}
+                        {court.name.replace('号场', '#')}
                       </div>
                     ))}
-                    {availableCourts.length > 4 && (
-                      <div className="text-[10px] text-gray-300">+{availableCourts.length - 4}</div>
-                    )}
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <div className="flex relative">
+          <div className="flex">
             <div className="w-14 flex-shrink-0 border-r border-gray-200 relative">
               {HOURS.map((hour) => (
                 <div
@@ -216,82 +202,82 @@ export function WeekView({ onBookingClick, onSlotClick }: WeekViewProps) {
 
             {weekDays.map((date) => {
               const today = isToday(date);
-              const dateStr = format(date, 'yyyy-MM-dd');
+              const dayBookings = getBookingsForDay(date);
+              const courtsToShow = availableCourts.length > 0 ? availableCourts : [];
 
               return (
                 <div
                   key={date.toISOString()}
                   className={cn(
-                    'flex-1 min-w-[140px] border-r border-gray-200 last:border-r-0 relative',
-                    today && 'bg-primary-50/20'
+                    'flex-1 border-r border-gray-200 last:border-r-0 relative',
+                    today && 'bg-primary-50/10'
                   )}
+                  style={{ minWidth: `${dayColWidth}px` }}
                 >
-                  {availableCourts.map((court, courtIdx) => {
-                    const courtBookings = getBookingsForDayAndCourt(date, court.id);
+                  <div className="flex" style={{ height: `${totalGridHeight}px` }}>
+                    {courtsToShow.map((court, courtIdx) => {
+                      const courtBookings = dayBookings.filter((b) => b.courtId === court.id);
 
-                    return (
-                      <div
-                        key={court.id}
-                        className={cn(
-                          'relative border-t border-gray-100/60',
-                          courtIdx % 2 === 1 && 'bg-gray-50/30'
-                        )}
-                        style={{ height: `${totalGridHeight}px` }}
-                      >
-                        <div className="absolute top-0 left-0 right-0 h-5 bg-gradient-to-b from-white/60 to-transparent z-[1] pointer-events-none" />
-
-                        {HOURS.map((hour) => (
-                          <div
-                            key={hour}
-                            className="absolute left-0 right-0 border-b border-gray-100/40 cursor-pointer hover:bg-primary-50/30 transition-colors group"
-                            style={{ top: `${(hour - 8) * SLOT_HEIGHT}px`, height: `${SLOT_HEIGHT}px` }}
-                            onClick={() => handleSlotClick(date, court.id, hour)}
-                          >
-                            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
-                              <span className="text-[10px] text-primary-400 font-medium bg-white/80 px-1 rounded">
-                                {format(date, 'M/d')} {court.name} {String(hour).padStart(2, '0')}:00
-                              </span>
-                            </div>
-                          </div>
-                        ))}
-
-                        {courtBookings.map((booking) => {
-                          const style = getBookingStyle(booking);
-                          const isConflict = hasConflict(booking);
-
-                          return (
+                      return (
+                        <div
+                          key={court.id}
+                          className={cn(
+                            'flex-1 relative',
+                            courtIdx > 0 && 'border-l border-gray-100/60',
+                            courtIdx % 2 === 1 && 'bg-gray-50/20'
+                          )}
+                          style={{ minWidth: '90px' }}
+                        >
+                          {HOURS.map((hour) => (
                             <div
-                              key={booking.id}
-                              className={cn(
-                                'absolute left-0.5 right-0.5 rounded px-1 py-0.5 text-white text-[10px] cursor-pointer transition-all overflow-hidden z-[2]',
-                                isConflict
-                                  ? 'bg-red-500 hover:bg-red-600'
-                                  : BOOKING_TYPE_COLORS[booking.bookingType] || BOOKING_TYPE_COLORS.single
-                              )}
-                              style={style}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onBookingClick(booking);
-                              }}
+                              key={hour}
+                              className="absolute left-0 right-0 border-b border-gray-100/30 cursor-pointer hover:bg-primary-50/40 transition-colors group"
+                              style={{ top: `${(hour - 8) * SLOT_HEIGHT}px`, height: `${SLOT_HEIGHT}px` }}
+                              onClick={() => handleSlotClick(date, court.id, hour)}
                             >
-                              <div className="font-medium truncate leading-tight">
-                                {booking.startTime}-{booking.endTime}
-                              </div>
-                              {booking.playerNames && booking.playerNames.length > 0 && (
-                                <div className="text-white/70 truncate leading-tight">
-                                  {booking.playerNames.slice(0, 2).join('、')}
-                                  {booking.playerNames.length > 2 && `+${booking.playerNames.length - 2}`}
-                                </div>
-                              )}
-                              <div className="text-white/60 leading-tight">
-                                ¥{booking.finalAmount}
+                              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                                <span className="text-[9px] text-primary-400 font-medium bg-white/90 px-1 rounded shadow-sm">
+                                  {format(date, 'M/d')} {court.name.replace('号场', '#')} {String(hour).padStart(2, '0')}:00
+                                </span>
                               </div>
                             </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
+                          ))}
+
+                          {courtBookings.map((booking) => {
+                            const style = getBookingStyle(booking);
+                            const isConflict = hasConflict(booking, dayBookings);
+
+                            return (
+                              <div
+                                key={booking.id}
+                                className={cn(
+                                  'absolute left-0.5 right-0.5 rounded px-1 py-0.5 text-white text-[9px] cursor-pointer transition-all overflow-hidden z-[2] shadow-sm',
+                                  isConflict
+                                    ? 'bg-red-500 hover:bg-red-600'
+                                    : BOOKING_TYPE_COLORS[booking.bookingType] || BOOKING_TYPE_COLORS.single
+                                )}
+                                style={style}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onBookingClick(booking);
+                                }}
+                              >
+                                <div className="font-medium truncate leading-tight">
+                                  {booking.startTime}-{booking.endTime}
+                                </div>
+                                {booking.playerNames && booking.playerNames.length > 0 && (
+                                  <div className="text-white/70 truncate leading-tight">
+                                    {booking.playerNames[0]}
+                                    {booking.playerNames.length > 1 && `+${booking.playerNames.length - 1}`}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
